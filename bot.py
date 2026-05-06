@@ -12,9 +12,6 @@ from discord import app_commands
 from discord.ext import commands
 from bs4 import BeautifulSoup
 
-# =========================
-# ENV CONFIG
-# =========================
 TOKEN = os.getenv("DISCORD_TOKEN")
 
 NEWS_CHANNEL_ID = int(os.getenv("NEWS_CHANNEL_ID", "0"))          # required
@@ -30,13 +27,9 @@ ACCENT_INTEL = 0xFF4D4D
 
 USER_AGENT = "MARATHON-CIS-NewsBot/1.0"
 
-# =========================
-# FILTERS (tune here)
-# =========================
-# Must contain "marathon" to pass
+
 REQUIRE_KEYWORD = "marathon"
 
-# What counts as official news-like
 NEWS_MARKERS = [
     "bungie.net", "bungie",
     "announce", "announcement",
@@ -45,15 +38,14 @@ NEWS_MARKERS = [
     "release notes"
 ]
 
-# What counts as intel/leaks-like
+
 INTEL_MARKERS = [
     "leak", "insider", "rumor", "rumour",
     "datamine", "datamined", "unconfirmed",
     "утеч", "инсайд", "слив", "датамайн", "слух"
 ]
 
-# Typical user chatter we don't want
-USER_NOISE = [
+
     "i ", "i'm", "my ", "me ",
     "anyone else", "help", "question", "why ", "what ", "how ",
     "does anyone", "can someone", "is it normal",
@@ -64,17 +56,13 @@ USER_NOISE = [
     "ideas/script", "i still wanted", "intrigue me",
 ]
 
-# =========================
-# DISCORD BOT
-# =========================
+
 intents = discord.Intents.default()
 intents.guilds = True
 
 bot = commands.Bot(command_prefix="!", intents=intents)
 
-# =========================
-# HELPERS
-# =========================
+
 def strip_html(text: str) -> str:
     if not text:
         return ""
@@ -125,9 +113,6 @@ async def log_msg(guild: discord.Guild, text: str):
     if isinstance(ch, discord.TextChannel):
         await ch.send(text)
 
-# =========================
-# DB
-# =========================
 async def init_db():
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute("""
@@ -157,7 +142,7 @@ async def db_mark(key: str):
             "INSERT OR IGNORE INTO posts(key, created_at) VALUES(?, ?)",
             (key, int(datetime.now(timezone.utc).timestamp()))
         )
-        # keep last 3000 entries
+    
         await db.execute("""
             DELETE FROM posts
             WHERE key IN (SELECT key FROM posts ORDER BY created_at DESC LIMIT -1 OFFSET 3000)
@@ -185,9 +170,7 @@ async def db_remove_feed(url: str):
         await db.execute("DELETE FROM feeds WHERE url=?", (url,))
         await db.commit()
 
-# =========================
-# EMBEDS
-# =========================
+
 def build_embed(title: str, url: Optional[str], summary: str, source: str, intel: bool) -> discord.Embed:
     color = ACCENT_INTEL if intel else ACCENT_NEWS
     e = discord.Embed(
@@ -205,9 +188,7 @@ async def send_embed(channel_id: int, embed: discord.Embed):
     if isinstance(ch, discord.TextChannel):
         await ch.send(embed=embed)
 
-# =========================
-# CORE: fetch + filter + post
-# =========================
+
 async def run_once():
     if NEWS_CHANNEL_ID == 0:
         return
@@ -222,7 +203,6 @@ async def run_once():
         feed_url = f["url"]
         tag = f["tag"] or ""
 
-        # feedparser timeout helps avoid hanging on bad feeds
         try:
             parsed = feedparser.parse(feed_url, timeout=15)
         except Exception:
@@ -235,7 +215,7 @@ async def run_once():
         entries = list(getattr(parsed, "entries", []))[:30]
         if not entries:
             continue
-        entries.reverse()  # old -> new
+        entries.reverse()  
 
         for entry in entries:
             if posted >= MAX_POSTS_PER_RUN:
@@ -253,25 +233,25 @@ async def run_once():
             blob = f"{title}\n{strip_html(summary)}\n{url or ''}"
             t = blob.lower()
 
-            # 0) hard require keyword "marathon"
+          
             if REQUIRE_KEYWORD not in t:
                 continue
 
-            # 1) drop user chatter
+          
             if is_noise(t):
                 continue
 
-            # 2) classify
+        
             intel_like = looks_like_intel(t)
             news_like = looks_like_news(t)
 
-            # if neither official-news-like nor intel-like -> drop
+            
             if not news_like and not intel_like:
                 continue
 
             intel = bool(intel_like)
 
-            # 3) dedup
+         
             eid = pick_id(entry)
             key = hash_key(feed_url, eid)
             if await db_seen(key):
@@ -284,14 +264,12 @@ async def run_once():
                 await send_embed(target, embed)
                 await db_mark(key)
                 posted += 1
-                await asyncio.sleep(2)  # rate-limit friendly
+                await asyncio.sleep(2)  
             except Exception:
-                # don't crash loop
+              
                 continue
 
-# =========================
-# LOOP + HEARTBEAT
-# =========================
+
 async def loop_task():
     await bot.wait_until_ready()
     while not bot.is_closed():
@@ -317,9 +295,7 @@ async def on_ready():
     except Exception as e:
         print(f"Sync error: {e}", flush=True)
 
-# =========================
-# SLASH COMMANDS
-# =========================
+
 @app_commands.checks.has_permissions(manage_guild=True)
 @bot.tree.command(name="feeds", description="Показать RSS фиды")
 async def feeds(interaction: discord.Interaction):
@@ -365,9 +341,7 @@ async def news_run(interaction: discord.Interaction):
     await run_once()
     await interaction.followup.send("Готово.", ephemeral=True)
 
-# =========================
-# START
-# =========================
+
 if not TOKEN:
     raise RuntimeError("DISCORD_TOKEN не задан")
 bot.run(TOKEN)
